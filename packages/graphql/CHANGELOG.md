@@ -460,7 +460,7 @@ true }` is a write-only field); `makeSchema` refuses a creatable model with a re
     always redacted), duration, row count, database and whether the statement ran in a transaction.
     Error events add the Neo4j status code and GQL status.
   - `tracer`: pass an OpenTelemetry `Tracer` (`@opentelemetry/api` is an optional peer dependency)
-    for one `cyphra.<Model>.<operation>` span per ORM operation and one `CLIENT` span per statement
+    for one `cyphra.<Model>.<operation>` span per OGM operation and one `CLIENT` span per statement
     with the database semantic conventions; context propagates through `$transaction`.
     `traceQueryText: true` adds `db.query.text` (string literals masked).
   - `warnMissingIndexes: true` (development only, off by default): `EXPLAIN` each distinct filtered

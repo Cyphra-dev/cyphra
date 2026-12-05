@@ -250,7 +250,7 @@ rules)` returns a client whose statements AND per-model `read` / `update` / `del
 - 86ed59e: FalkorDB support (FalkorDB 4.x over the Redis protocol), as a third dialect:
 
   - `new CyphraClient({ falkordb: { url, graph } })` (also `createOrm` and generated `createClient`) connects with the official `falkordb` client, an optional peer dependency loaded on first use (Neo4j and Memgraph apps never need it). It implies `dialect: "falkordb"` and `client.transport === "falkordb"`; a `client` option shares a connection your app already has.
-  - The transport rewrites the ORM's Cypher for FalkorDB (`rewriteForFalkorDB`): `EXISTS {}` / `COUNT {}` / `COLLECT {}` become `CALL {}` subqueries, `elementId()` becomes `id()` (with id seeks), map parameters of patterns are expanded, and parameters go in the `CYPHER …` header as literals (integers stay integers, numbers are floats). Neo4j and Memgraph output is unchanged.
+  - The transport rewrites the OGM's Cypher for FalkorDB (`rewriteForFalkorDB`): `EXISTS {}` / `COUNT {}` / `COLLECT {}` become `CALL {}` subqueries, `elementId()` becomes `id()` (with id seeks), map parameters of patterns are expanded, and parameters go in the `CYPHER …` header as literals (integers stay integers, numbers are floats). Neo4j and Memgraph output is unchanged.
   - Temporal fields are stored as ISO 8601 text (`DateTime` in UTC with milliseconds, which sorts in time order); vector fields as FalkorDB vectors (`vecf32`). `findSimilar` uses `db.idx.vector.queryNodes` (scores on Neo4j's scale), `search` uses `db.idx.fulltext.queryNodes` (RediSearch syntax), traversals use variable-length paths with checks on the path, and shortest paths use `shortestPath()` / `allShortestPaths()`. Uniqueness violations become `UniqueConstraintError`s with their fields.
   - FalkorDB has no multi-statement transactions: each operation is one statement, which FalkorDB runs atomically (checks on its result, such as a missing `connect` target, come after it), write work of one client is serialized, and `$transaction` throws `UnsupportedFeatureError`. Points throw `UnsupportedFeatureError` too.
   - The migrator writes FalkorDB DDL (`GRAPH.CONSTRAINT CREATE UNIQUE …`, which the transport runs as the Redis command, `CREATE INDEX FOR (n:L) ON (n.p)`, full-text and vector indexes) for `push`, `migrate dev` / `diff` / `deploy`, reads `db.constraints()` / `db.indexes()` for `migrate status` drift, samples data for `pull`, and resets one graph. The CLI connects with `"dialect": "falkordb"` in `cyphra.json` and `FALKORDB_URL` / `FALKORDB_GRAPH`; the studio works on FalkorDB.
@@ -286,7 +286,7 @@ rules)` returns a client whose statements AND per-model `read` / `update` / `del
 - 98b668d: Memgraph support (Memgraph 3.x over Bolt), behind a `dialect` option:
 
   - `dialect: "neo4j" | "memgraph"` on `CyphraClient`, `createOrm` and generated `createClient` (`client.dialect`; default `"neo4j"`, whose Cypher is unchanged), and `"dialect"` in `cyphra.json`. `detectDialect(client)` reads it from the Bolt server agent; CLI commands that connect use it when `cyphra.json` sets none.
-  - The ORM compiles traversals to variable-length expansions with filter lambdas, shortest paths to `*BFS` / `*ALLSHORTEST`, `findSimilar` to `vector_search.search` (scores on Neo4j's scale) and `search` to `text_search.search_all`. `upsert` retries a commit-time uniqueness conflict on its key, `connect` serializes concurrent connects of one pair, and Memgraph's uniqueness violations become `UniqueConstraintError`s.
+  - The OGM compiles traversals to variable-length expansions with filter lambdas, shortest paths to `*BFS` / `*ALLSHORTEST`, `findSimilar` to `vector_search.search` (scores on Neo4j's scale) and `search` to `text_search.search_all`. `upsert` retries a commit-time uniqueness conflict on its key, `connect` serializes concurrent connects of one pair, and Memgraph's uniqueness violations become `UniqueConstraintError`s.
   - New `UnsupportedFeatureError` (a `CyphraError` with `feature` and `dialect`), thrown before anything runs for what Memgraph lacks: `Time` values, durations with months, relation filters inside a traversal hop's or a shortest path's `where`, relationship uniqueness constraints, and the HTTP transport.
   - The migrator writes Memgraph DDL (`CREATE CONSTRAINT ON (n:L) ASSERT …`, `CREATE INDEX ON :L(p)`, `EDGE` / `POINT` / `TEXT` / `VECTOR` indexes) for `push`, `migrate dev` / `diff` (`diffSchemaModels(prev, next, { dialect })`), drops unnamed objects by definition, reads `SHOW … INFO` for `migrate status` drift, introspects with `schema.node_type_properties()` for `pull`, and resets with `USING PERIODIC COMMIT`.
 
@@ -321,7 +321,7 @@ rules)` returns a client whose statements AND per-model `read` / `update` / `del
 ### Minor Changes
 
 - 8c173d3: Client extensions: `db.$extends({ query, result, model, client })` returns a new, fully typed client with query hooks around operations (per model, `$allOperations`, `$allModels`; they can change arguments and results), computed fields (`needs` + `compute`, added to result types, selectable, applied on nested relations, interfaces, traversals, paths and vector / full-text search), custom model methods (`this` is the extended delegate; `getExtensionContext`) and client members. Extensions compose, and `$transaction` on an extended client hands an extended transaction client.
-- 24588fa: Add `UniqueConstraintError` (a `CyphraError`): a write that duplicates an `@id`, `@unique`, `@@unique` or relationship `@unique` value now throws it instead of Neo4j's raw `Neo.ClientError.Schema.ConstraintValidationFailed` error, on Bolt (neo4j-driver 5 and 6) and on the HTTP transport. It has `model` (the model that declares the constraint, an interface for a constraint declared on one), `fields`, `constraint` (the name `cyphra push` / migrations give it), `code`, `gqlStatus` and the original error as `cause`; its message never contains the duplicate value. Every ORM write maps it (`create`, `createMany`, `update`, `updateMany`, `upsert`, nested `create`, `$edge` data, `$cypher`, inside and around `$transaction`); the statement's `error` event still carries the Neo4j code, and `db.$client` / `@cyphra/graphql` errors are unchanged. `parseUniqueViolation` reads the label and properties from Neo4j's message.
+- 24588fa: Add `UniqueConstraintError` (a `CyphraError`): a write that duplicates an `@id`, `@unique`, `@@unique` or relationship `@unique` value now throws it instead of Neo4j's raw `Neo.ClientError.Schema.ConstraintValidationFailed` error, on Bolt (neo4j-driver 5 and 6) and on the HTTP transport. It has `model` (the model that declares the constraint, an interface for a constraint declared on one), `fields`, `constraint` (the name `cyphra push` / migrations give it), `code`, `gqlStatus` and the original error as `cause`; its message never contains the duplicate value. Every OGM write maps it (`create`, `createMany`, `update`, `updateMany`, `upsert`, nested `create`, `$edge` data, `$cypher`, inside and around `$transaction`); the statement's `error` event still carries the Neo4j code, and `db.$client` / `@cyphra/graphql` errors are unchanged. `parseUniqueViolation` reads the label and properties from Neo4j's message.
 
 ### Patch Changes
 
@@ -376,7 +376,7 @@ rules)` returns a client whose statements AND per-model `read` / `update` / `del
   `@cyphra/runtime` and `cyphra` ship an edge build without `neo4j-driver` or Node.js built-ins,
   selected by the `workerd`, `edge-light` and `worker` export conditions (`@cyphra/runtime/edge` to
   import it explicitly), so a generated client runs on Vercel Edge and Cloudflare Workers unchanged.
-  The ORM now builds parameters with its own `CypherInteger`, `CypherDateTime`, … classes (exported),
+  The OGM now builds parameters with its own `CypherInteger`, `CypherDateTime`, … classes (exported),
   which `neo4j-driver` 5 and 6 send exactly like their own values. `@cyphra/schema` no longer imports
   `node:buffer`, and loads `node:fs/promises` only when `parseSchemaFile` is called.
 
@@ -415,7 +415,7 @@ rules)` returns a client whose statements AND per-model `read` / `update` / `del
     always redacted), duration, row count, database and whether the statement ran in a transaction.
     Error events add the Neo4j status code and GQL status.
   - `tracer`: pass an OpenTelemetry `Tracer` (`@opentelemetry/api` is an optional peer dependency)
-    for one `cyphra.<Model>.<operation>` span per ORM operation and one `CLIENT` span per statement
+    for one `cyphra.<Model>.<operation>` span per OGM operation and one `CLIENT` span per statement
     with the database semantic conventions; context propagates through `$transaction`.
     `traceQueryText: true` adds `db.query.text` (string literals masked).
   - `warnMissingIndexes: true` (development only, off by default): `EXPLAIN` each distinct filtered
@@ -488,13 +488,13 @@ rules)` returns a client whose statements AND per-model `read` / `update` / `del
 
 ### Minor Changes
 
-- fc22aac: Add vector similarity search to the ORM client.
+- fc22aac: Add vector similarity search to the OGM client.
 
   - `db.chunk.findSimilar({ field, vector, k, where, minScore, select, include })` returns the `k` nodes most similar to `vector`, best first, each with a `$score` (the index's score in `[0, 1]`), through `db.index.vector.queryNodes` (Neo4j 5.15+). It exists only on models with a `Vector(N) @vectorIndex` field, and `field` only accepts those fields; the vector length is checked at runtime.
   - With `where`, the search over-fetches `candidates` neighbours (default `max(10 × k, 100)`), filters them in the same statement and widens (×4) until `k` rows match, the index is exhausted, scores fall below `minScore`, or `maxCandidates` is reached. `exact: true` skips the index and ranks the nodes matching `where` with `vector.similarity.*` (Neo4j 5.18+), for selective filters.
   - Vector fields are written as float lists with their length checked on `create`, `update`, `upsert` and `createMany`, filter only on `null`, and cannot be sorted. Works in `$transaction`. The new `FindSimilarArgs`, `SimilarResult`, `VectorKeys` and `VectorIndexKeys` types are exported.
 
-- 1e3c799: Add full-text search to the ORM client.
+- 1e3c799: Add full-text search to the OGM client.
 
   - `db.post.search({ index, query, mode, where, minScore, skip, take, select, include })` queries a `@@fulltext` index through `db.index.fulltext.queryNodes` and returns the matching nodes, most relevant first, each with a `$score` (Lucene's relevance score). It exists only on models with a `@@fulltext` attribute, and `index` only accepts that model's index names.
   - `query` is Lucene query syntax by default (`mode: "lucene"`); `mode: "terms"` and `mode: "phrase"` escape it to search plain words or a phrase. The new `escapeLucene(text)` helper escapes user input for queries you build yourself. A blank query returns `[]`.
@@ -511,19 +511,19 @@ rules)` returns a client whose statements AND per-model `read` / `update` / `del
 
 ### Minor Changes
 
-- 4832219: Add relation counts to the ORM client, with Prisma-compatible shapes typed from your schema.
+- 4832219: Add relation counts to the OGM client, with Prisma-compatible shapes typed from your schema.
 
   - `include: { _count: true }` counts every to-many relation; `_count: { select: { posts: true, comments: { where: { approved: true } } } }` counts the listed ones, with an optional filter on the related node (relation filters included). Works under `select` and `include`, inside included relations at any depth, and in the results of `find*`, `create`, `update`, `upsert` and `delete`. The result has a `_count: { posts: number, … }` key typed from exactly what you ask for.
   - `orderBy: { posts: { _count: "desc" } }` sorts by the number of related nodes, at the top level and inside included relations.
   - Counts compile to `COUNT {}` subqueries in the same statement. As in Prisma, to-one relations cannot be counted.
 
-- 3f2c13d: Add shortest-path queries to the ORM client.
+- 3f2c13d: Add shortest-path queries to the OGM client.
 
   - `db.user.shortestPath({ from, to, via, maxDepth, direction, where, edgeWhere, select, include })` returns one shortest path between the nodes matching `from` and `to` along self-relations, or `null`; `db.user.allShortestPaths({ …, take })` returns every path of the minimal length. Both compile to one statement with a GQL shortest-path selector (`SHORTEST 1` / `ALL SHORTEST`), so they need Neo4j 5.21 or later.
   - `maxDepth` is required and capped by the client option `maxTraversalDepth` (default 10). `where` (intermediate nodes) and `edgeWhere` (every edge) are applied before the shortest path is picked. When `from` / `to` match several nodes, the overall shortest paths over every pair are returned; a node matching both gives a zero-hop path.
   - Results are typed paths (`{ nodes, edges }`): nodes are shaped by `select` / `include`, edge properties are typed from the `relationship { … }` model. The new `ShortestPathArgs` and `ShortestPathResult` types are exported.
 
-- 879de50: Add variable-length traversals and typed path results to the ORM client.
+- 879de50: Add variable-length traversals and typed path results to the OGM client.
 
   - `db.user.traverse({ from, via, depth: { min?, max }, where, edgeWhere, distinct, direction, select, include, orderBy, skip, take })` follows one or more self-relations (e.g. `following`) for `min..max` hops and returns the reached nodes, in one statement compiled to a quantified path pattern (Neo4j 5.9+). `depth.max` is required and capped by the new client option `maxTraversalDepth` (default 10). Each reached node is returned once by default; paths that loop back to their start node are skipped.
   - `edgeWhere` filters every edge of the path on the properties of its `relationship { … }` model, typed from the schema.
@@ -543,7 +543,7 @@ rules)` returns a client whose statements AND per-model `read` / `update` / `del
   - `@cyphra/runtime`, `@cyphra/migrator` and `@cyphra/better-auth` now declare `neo4j-driver` as a peer dependency, so your app and Cyphra share a single driver. `cyphra` and `@cyphra/cli` depend on it directly with the same range, so `npm i cyphra` still works on its own. If you install the `@cyphra/*` subpackages with a package manager that does not install peer dependencies (Yarn), add `neo4j-driver` yourself.
   - `new CyphraClient({ driver })` and `createClient({ driver })` reuse a `Driver` your app already created (5.28+ or 6.x, even from another copy of the package). Cyphra does not close a driver you pass in.
 
-- e5851e2: Add `aggregate` and `groupBy` to the ORM client, with Prisma-compatible shapes typed from your schema.
+- e5851e2: Add `aggregate` and `groupBy` to the OGM client, with Prisma-compatible shapes typed from your schema.
 
   - `db.post.aggregate({ where, _count, _sum, _avg, _min, _max })` returns exactly the aggregates you ask for. `_sum` / `_avg` take `Int` and `Float` fields, `_min` / `_max` also `String`, `DateTime` and `Date`. Nulls are ignored; on an empty match counts are `0` and the other aggregates `null`.
   - `db.post.groupBy({ by: ["published"], having, orderBy, skip, take, … })` groups the matching nodes, with `having` and `orderBy` on aggregates (`{ views: { _avg: { gt: 10 } } }`, `{ _count: { id: "desc" } }`) and on the `by` fields. Fields of a to-one relation can be grouped on with `by: ["author.name"]` and come back as `{ author: { name } }`.
@@ -558,7 +558,7 @@ rules)` returns a client whose statements AND per-model `read` / `update` / `del
 
 ### Minor Changes
 
-- e1ad59f: New package `@cyphra/better-auth`: a Better Auth database adapter built on the Cyphra ORM, so auth data (users, sessions, accounts, verifications, plugin models) and your own models live in one typed graph with one schema and one migration system. The Cyphra schema is derived from your Better Auth configuration at runtime; foreign keys are stored as `HAS_*` edges; `npx @better-auth/cli generate` merges the auth models into `schema.cyphra` and keeps your own models and fields. Passes Better Auth's adapter conformance suites (normal, case-insensitive, transactions, joins, uuid, auth flow). Includes `neo4jBetterAuthMigration()` to convert data written by `neo4j-better-auth`.
+- e1ad59f: New package `@cyphra/better-auth`: a Better Auth database adapter built on the Cyphra OGM, so auth data (users, sessions, accounts, verifications, plugin models) and your own models live in one typed graph with one schema and one migration system. The Cyphra schema is derived from your Better Auth configuration at runtime; foreign keys are stored as `HAS_*` edges; `npx @better-auth/cli generate` merges the auth models into `schema.cyphra` and keeps your own models and fields. Passes Better Auth's adapter conformance suites (normal, case-insensitive, transactions, joins, uuid, auth flow). Includes `neo4jBetterAuthMigration()` to convert data written by `neo4j-better-auth`.
 
   `@cyphra/runtime`: string filters accept `mode: "insensitive"` (Prisma-compatible) for case-insensitive `equals`, `not`, `in`, `notIn`, `contains`, `startsWith` and `endsWith`.
 
@@ -574,7 +574,7 @@ rules)` returns a client whose statements AND per-model `read` / `update` / `del
 
 ### Minor Changes
 
-- 232fbcc: ORM write correctness fixes and string range filters:
+- 232fbcc: OGM write correctness fixes and string range filters:
 
   - `upsert` now compiles to a single atomic `MERGE` on the unique key from `where` (`ON CREATE SET` the create data and schema defaults, `ON MATCH SET` the update), then runs nested relation writes of the branch it took in the same transaction. Concurrent upserts of one new key no longer fail with `ConstraintValidationFailed`; with the uniqueness constraint that `@id` / `@unique` generate (`cyphra push` or a migration) they yield exactly one node. The key never gets a generated default, `create` may not set the key to a different value than `where`, and extra `where` conditions are checked on an existing node before it is updated (a mismatch throws `CyphraError` and writes nothing).
   - `connect` (in `create`, `update`, `set` and `upsert`) now `MERGE`s the relationship instead of `CREATE`, so connecting an already linked pair keeps one edge. On typed edges, `$edge` plus defaults apply when the edge is created; an existing edge gets only the `$edge` properties passed. A to-one `connect` (e.g. `post.update({ author: { connect } })`) now deletes the previous edge in the same statement as the `MERGE`, with the node locked, so concurrent author changes leave one edge. Likewise, when the target's side of the relation is declared to-one (e.g. `user.posts` → `connect` on a post, with `Post.author User?`), the target's previous edge of that type is deleted in the same statement (the target is locked first, so concurrent connects leave one edge); many-to-many relations are unaffected. Edges duplicated by earlier versions are left in place.
@@ -606,10 +606,10 @@ rules)` returns a client whose statements AND per-model `read` / `update` / `del
 
 ### Minor Changes
 
-- d836db9: Typed ORM client generated from `.cyphra` schemas.
+- d836db9: Typed OGM client generated from `.cyphra` schemas.
 
   - `cyphra generate` now emits model types, a `CyphraTypeMap` and a typed `createClient()` alongside the existing label / relationship constants (`runtimeImport` in `cyphra.json` picks the import, default `"cyphra"`).
-  - New ORM runtime: `findMany`, `findFirst`, `findUnique(OrThrow)`, `count`, `create` (nested `create` / `connect`), `createMany`, `update` (number ops, `connect` / `disconnect` / `set`), `updateMany`, `upsert`, `delete`, `deleteMany`, `$transaction`, and `$cypher` for raw queries. `select` / `include` with nested relation `where` / `orderBy` / `skip` / `take`, typed edge properties under `$edge`, and relation filters (`some` / `none` / `every`, `is` / `isNot`). Requires Neo4j 5.6+.
+  - New OGM runtime: `findMany`, `findFirst`, `findUnique(OrThrow)`, `count`, `create` (nested `create` / `connect`), `createMany`, `update` (number ops, `connect` / `disconnect` / `set`), `updateMany`, `upsert`, `delete`, `deleteMany`, `$transaction`, and `$cypher` for raw queries. `select` / `include` with nested relation `where` / `orderBy` / `skip` / `take`, typed edge properties under `$edge`, and relation filters (`some` / `none` / `every`, `is` / `isNot`). Requires Neo4j 5.6+.
   - Correct value mapping: `Int` is sent as a Neo4j integer (not a float), integers read back as `number` (throwing outside the safe range), `DateTime` / `Date` as JS `Date`.
   - Schema: scalar lists (`String[]`), `Date` type, literal defaults (`@default("x")`, `@default(0)`, `@default(true)`), and `resolveSchema()` producing a JSON `SchemaModel` with cross-reference checks (also run by `cyphra validate`).
   - CLI: fix a duplicated shebang in the built binary.
